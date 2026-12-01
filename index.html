@@ -154,7 +154,7 @@
 <script>
 const SHEET_ID='1eAUxs63g4wJptj-ubbwVn7gNH9K1Lu7K7apBwsUfMJo';
 const SOURCE=`https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`;
-const DASH_YEAR=2026,months=[9,8,7,6,5,4,3];let state={month:9,period:'month',data:{},loading:true};
+const DASH_YEAR=2026,months=[12,11,10,9,8,7,6,5,4,3];let state={month:11,period:'month',data:{},loading:true};
 const $=s=>document.querySelector(s);
 const fmtMoney=n=>Number.isFinite(n)?new Intl.NumberFormat('vi-VN',{style:'currency',currency:'VND',maximumFractionDigits:0}).format(n):'N/A';
 const fmtNum=n=>Number.isFinite(n)?new Intl.NumberFormat('vi-VN').format(n):'N/A';
@@ -167,7 +167,8 @@ function moneyHTML(str){const m=String(str).match(/^(.*?)[\s ]*₫$/);return m?
 function normalize(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase().trim()}
 
 /* ---------- Đọc Google Sheet ---------- */
-function loadMonth(m){return new Promise((resolve,reject)=>{const cb='sheetCb'+m+'_'+Date.now();const script=document.createElement('script');/* Tên tab trong file dùng Unicode dạng decomposed (NFD). Google yêu cầu khớp tuyệt đối. */const name=(m===3?' REPORT THÁNG 3':'REPORT THÁNG '+m).normalize('NFD');let done=false;const timer=setTimeout(()=>{if(!done){done=true;delete window[cb];script.remove();reject(new Error('Hết thời gian kết nối Google Sheets'))}},12000);window[cb]=res=>{if(done)return;done=true;clearTimeout(timer);delete window[cb];script.remove();if(res.status==='error')reject(new Error('Không đọc được tab '+name));else resolve(parseTable(res.table,m))};script.onerror=()=>{if(done)return;done=true;clearTimeout(timer);delete window[cb];script.remove();reject(new Error('Không thể kết nối Google Sheets'))};script.src=`https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json;responseHandler:${cb}&sheet=${encodeURIComponent(name)}&range=A1:G60&headers=0&_=${Date.now()}`;document.head.appendChild(script)})}
+function loadSheetTab(name,m){return new Promise((resolve,reject)=>{const cb='sheetCb'+m+'_'+Math.random().toString(36).slice(2,7)+'_'+Date.now();const script=document.createElement('script');let done=false;const timer=setTimeout(()=>{if(!done){done=true;delete window[cb];script.remove();reject(new Error('Hết thời gian kết nối Google Sheets'))}},12000);window[cb]=res=>{if(done)return;done=true;clearTimeout(timer);delete window[cb];script.remove();if(res.status==='error')reject(new Error('Không đọc được tab '+name));else resolve(parseTable(res.table,m))};script.onerror=()=>{if(done)return;done=true;clearTimeout(timer);delete window[cb];script.remove();reject(new Error('Không thể kết nối Google Sheets'))};script.src=`https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json;responseHandler:${cb}&sheet=${encodeURIComponent(name)}&range=A1:G60&headers=0&_=${Date.now()}`;document.head.appendChild(script)})}
+async function loadMonth(m,bogusRaw){const nfd=(m===3?' REPORT THÁNG 3':'REPORT THÁNG '+m).normalize('NFD');const d1=await loadSheetTab(nfd,m);if(!bogusRaw||JSON.stringify(d1.raw)!==bogusRaw)return d1;const nfc=('REPORT THÁNG '+m).normalize('NFC');if(nfc!==nfd){try{const d2=await loadSheetTab(nfc,m);if(JSON.stringify(d2.raw)!==bogusRaw)return d2}catch(_){}}return d1}
 function cell(c){return c?(c.v??c.f??''):''}function rowVals(r){return Array.from({length:7},(_,i)=>cell(r?.c?.[i]))}
 function toNumber(value){if(typeof value==='number')return Number.isFinite(value)?value:NaN;if(value==null||value==='')return 0;let s=String(value).trim().replace(/ /g,' ');if(!s)return 0;if(/#(DIV\/0|N\/A|VALUE|REF)/i.test(s))return NaN;const isPct=/%$/.test(s);const neg=/^-/.test(s);s=s.replace(/[^0-9.,-]/g,'').replace(/-/g,'');if(!s)return NaN;const dots=(s.match(/\./g)||[]).length,commas=(s.match(/,/g)||[]).length;if(dots&&commas){const lastDot=s.lastIndexOf('.'),lastComma=s.lastIndexOf(',');const dec=Math.max(lastDot,lastComma);s=s.slice(0,dec).replace(/[.,]/g,'')+'.'+s.slice(dec+1)}else if(dots>1||commas>1){s=s.replace(/[.,]/g,'')}else if(dots===1||commas===1){const sep=dots?'.':',';const parts=s.split(sep);s=parts[1]?.length===3&&!isPct?parts.join(''):parts.join('.')}let n=Number(s);if(isPct)n=n/100;return Number.isFinite(n)?(neg?-n:n):NaN}
 function parseTable(t,month){const rows=t.rows.map(rowVals);const exec=rows.findIndex(r=>normalize(r[0])==='thuc thi');const start=exec>=0?exec:5;const find=(label,from=start)=>rows.findIndex((r,i)=>i>=from&&normalize(r[0])===normalize(label));const rev=find('Doanh thu'),cost=find('Chi phí'),orders=find('Số đơn'),products=find('Sản phẩm');const revSection=find('Doanh thu theo kênh'),costSection=find('Chi phí theo kênh'),prodSection=find('Sản phẩm bán theo kênh');const readMetric=i=>i<0?null:{total:toNumber(rows[i][1]),weeks:rows[i].slice(2,7).map(toNumber)};const channels={};if(revSection>=0){for(let i=revSection+2;i<Math.min(rows.length,revSection+11);i++){let n=String(rows[i][0]||'').trim();if(!n||normalize(n)==='tong')break;channels[n]={revenue:toNumber(rows[i][1]),revenueWeeks:rows[i].slice(2,7).map(toNumber)}}}if(costSection>=0){for(let i=costSection+2;i<Math.min(rows.length,costSection+11);i++){let n=String(rows[i][0]||'').trim();if(!n||normalize(n)==='tong')break;(channels[n]??={revenue:0,revenueWeeks:[0,0,0,0,0]}).cost=toNumber(rows[i][1]);(channels[n]).costWeeks=rows[i].slice(2,7).map(toNumber)}}const productList=[];if(prodSection>=0){let currentChannel='';for(let i=prodSection+2;i<Math.min(rows.length,prodSection+40);i++){if(normalize(rows[i][0])==='tong')break;if(String(rows[i][0]||'').trim())currentChannel=String(rows[i][0]).trim();const name=String(rows[i][1]||'').trim();if(name)productList.push({channel:currentChannel,name,sku:String(rows[i][5]||''),quantity:toNumber(rows[i][6])})}}return{month,revenue:readMetric(rev),cost:readMetric(cost),orders:readMetric(orders),products:readMetric(products),channels,productList,plan:parsePlan(rows,exec),settlement:parseSettlement(rows),raw:rows}}
@@ -270,7 +271,7 @@ function channelProducts(name){const key=normalize(name).replace(' shop','');ret
 function openChannelDetail(name){const revenue=channelValue(name,'revenue'),cost=channelValue(name,'cost'),roas=cost?revenue/cost:NaN,products=channelProducts(name),productQty=products.reduce((sum,x)=>sum+(x.quantity||0),0);openModal(`Kênh bán · ${name}`,`<table class="detail-table"><thead><tr><th>Chỉ số</th><th>Giá trị</th></tr></thead><tbody><tr><td>Doanh thu</td><td>${fmtMoney(revenue)}</td></tr><tr><td>Chi phí quảng cáo</td><td>${fmtMoney(cost)}</td></tr><tr><td>ROAS</td><td>${fmtX(roas)}</td></tr><tr><td>Sản phẩm bán ra</td><td>${fmtNum(productQty)}</td></tr></tbody></table>${products.length?`<table class="detail-table"><thead><tr><th>Sản phẩm</th><th>SKU</th><th>Số lượng</th></tr></thead><tbody>${products.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.sku)||'—'}</td><td>${x.quantity||'—'}</td></tr>`).join('')}</tbody></table>`:'<div class="formula">Sheet chưa có danh sách sản phẩm riêng cho kênh này trong kỳ đã chọn.</div>'}`)}
 function setPeriod(p){state.period=p;document.querySelectorAll('#periodBtns button').forEach(b=>b.classList.toggle('active',b.dataset.period===p));render()}
 function fallbackData(){const src={9:{r:[6466850,6466850,0,0,0,0],c:[1901056,1901056,0,0,0,0],o:[13,13,0,0,0,0],p:[14,14,0,0,0,0],ch:{Shopee:4407850,Tiktok:2059000}},8:{r:[30795511,2072905,9720870,6849093,6207520,5945123],c:[5477691,287693,938321,1092402,1265283,1893992],o:[54,4,12,19,8,11],p:[84,5,23,21,17,18],ch:{Shopee:17889511,Tiktok:12906000}},7:{r:[16654729,3257119,4146880,3597880,2835870,2816980],c:[5547533,1365001,1332346,929346,982956,937884],o:[47,8,11,10,11,7],p:[59,11,9,17,10,12],ch:{Shopee:10869729,Tiktok:5785000}},6:{r:[23837655,3789288,5102145,5172600,9773622,0],c:[3743639,1339901,1168080,406830,828828,0],o:[39,9,12,9,9,0],p:[55,10,14,10,21,0],ch:{Shopee:13636655,Tiktok:8705000,Website:1496000}},5:{r:[19285617,3011800,3680296,5928521,1769400,4895600],c:[3852292,108017,963559,847332,999366,934018],o:[36,4,11,10,5,6],p:[43,5,13,11,5,9],ch:{Shopee:17017617,Tiktok:2068000,Website:200000}},4:{r:[17899266,1231690,6137730,5477465,2987900,2064481],c:[2197006,341400,151400,455105,848642,400459],o:[31,3,9,8,7,4],p:[44,6,14,12,8,4],ch:{Shopee:14460266,Tiktok:2440000,Website:999000}},3:{r:[14220000,0,0,5770000,8450000,0],c:[1313343,0,0,337629,975714,0],o:[15,0,0,7,8,0],p:[0,0,0,0,0,0],ch:{Shopee:12700000,Tiktok:1520000}}};const out={};Object.entries(src).forEach(([m,x])=>{const cv=a=>({total:a[0],weeks:a.slice(1)}),channels={};Object.entries(x.ch).forEach(([n,v])=>channels[n]={revenue:v,revenueWeeks:[0,0,0,0,0]});out[m]={month:+m,revenue:cv(x.r),cost:cv(x.c),orders:cv(x.o),products:cv(x.p),channels,productList:[],raw:[]}});out[9].productList=['Kem mụn Laaskin Obaku Cream','Meso Face Cream','Sữa Rửa Mặt Green Tea Cleanser','Serum trắng hồng da Niacinamide','Serum Tái Tạo Da Vitamin Complex','Gel dưỡng phục hồi PANTHENOL 5%','Gel tẩy tế bào chết Thegentinol','MGF Booster Ampoule 5.5ml','Kem Chống Nắng Vật Lý','PN Booster Ampoule 5.5ml','Kem cấp ẩm đa tầng Innoblanc'].map(name=>({name,channel:'Theo Sheet',quantity:0}));return out}
-function validLiveData(d){return !!(d&&d.revenue&&d.cost&&(d.revenue.total>0||d.cost.total>0))}
+function validLiveData(d,allowZero=false){return !!(d&&d.revenue&&d.cost&&(d.revenue.total>0||d.cost.total>0||(allowZero&&d.plan)))}
 async function init(){months.forEach(m=>$('#monthSelect').insertAdjacentHTML('beforeend',`<option value="${m}">Tháng ${m}/${DASH_YEAR}</option>`));$('#monthSelect').value=9;const snapshot=fallbackData();state.data={...snapshot};const results=await Promise.allSettled(months.map(loadMonth));let live=0;results.forEach((r,i)=>{if(r.status==='fulfilled'&&validLiveData(r.value)){state.data[months[i]]=r.value;live++}});state.loading=false;$('#dot').classList.toggle('live',live>0);$('#syncText').textContent=live?`Đã đồng bộ · ${new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})}`:'Dữ liệu gần nhất';if(live<months.length){$('#notice').textContent=live?`Đã đồng bộ ${live}/${months.length} tab; các tab còn lại đang dùng dữ liệu gần nhất.`:'Google tạm thời chưa phản hồi; dashboard đang hiển thị dữ liệu gần nhất đã kiểm tra từ Sheet.';$('#notice').classList.add('show')}render()}
 $('#periodBtns').onclick=e=>{const p=e.target.closest('button')?.dataset.period;if(p)setPeriod(p)};
 $('#monthSelect').onchange=e=>{state.month=+e.target.value;setPeriod('month')};
@@ -284,10 +285,11 @@ setInterval(async()=>{try{const fresh=await loadMonth(state.month);if(validLiveD
 (() => {
   if (window.__liveSheetRefreshInstalled) return;
   window.__liveSheetRefreshInstalled = true;
-  const knownMonths=[10,9,8,7,6,5,4,3],currentMonth=new Date().getMonth()+1,nextMonth=currentMonth===12?1:currentMonth+1,candidates=[...new Set([...knownMonths,currentMonth,nextMonth])];
+  const knownMonths=[12,11,10,9,8,7,6,5,4,3],currentMonth=new Date().getMonth()+1,nextMonth=currentMonth===12?1:currentMonth+1,candidates=[...new Set([currentMonth,...knownMonths,nextMonth,2,1])];
   const liveMonths = new Set();
   let probing = false;
   let probeIndex = 0;
+  let bogusRaw = '';
   function updateMonthList(preferNewest = false) {
     const available = [...liveMonths].sort((a, b) => b - a);
     months.splice(0, months.length, ...available);
@@ -302,8 +304,12 @@ setInterval(async()=>{try{const fresh=await loadMonth(state.month);if(validLiveD
   async function refreshMonth(m) {
     try {
       const oldLatest = liveMonths.size ? Math.max(...liveMonths) : 0;
-      const fresh = await loadMonth(m);
-      if (!validLiveData(fresh)) return false; const latestData=state.data[Math.max(0,...liveMonths)]; if (!knownMonths.includes(m) && latestData && JSON.stringify(fresh.raw)===JSON.stringify(latestData.raw)) return false;
+      const fresh = await loadMonth(m, bogusRaw);
+      const curM = new Date().getMonth() + 1;
+      if (!validLiveData(fresh, m === curM)) return false;
+      const rKey = JSON.stringify(fresh.raw);
+      const dupOther = Object.entries(state.data).some(([om, od]) => Number(om) !== m && od && JSON.stringify(od.raw) === rKey);
+      if (dupOther && rKey === bogusRaw && m !== curM) return false;
       state.data[m] = fresh;
       liveMonths.add(m);
       const newLatest = Math.max(...liveMonths);
@@ -320,14 +326,21 @@ setInterval(async()=>{try{const fresh=await loadMonth(state.month);if(validLiveD
     if (probing) return;
     probing = true;
     $('#syncText').textContent = 'Đang kiểm tra các tab tháng…';
-    const results = await Promise.allSettled(candidates.map(loadMonth));
+    try { const b = await loadSheetTab('__NO_SUCH_TAB_CHECK__', 0); bogusRaw = JSON.stringify(b.raw); } catch (_) { bogusRaw = ''; }
+    const curM = new Date().getMonth() + 1;
+    const results = await Promise.allSettled(candidates.map(m => loadMonth(m, bogusRaw)));
     const liveData = {};
+    const seenRaws = new Set();
     results.forEach((result, index) => {
-      if (result.status === 'fulfilled' && validLiveData(result.value) && (knownMonths.includes(candidates[index]) || !Object.values(liveData).some(d => JSON.stringify(d.raw) === JSON.stringify(result.value.raw)))) {
-        const month = candidates[index];
-        liveData[month] = result.value;
-        liveMonths.add(month);
-      }
+      const month = candidates[index];
+      if (result.status !== 'fulfilled') return;
+      const val = result.value;
+      if (!validLiveData(val, month === curM)) return;
+      const rKey = JSON.stringify(val.raw);
+      if (seenRaws.has(rKey)) return;
+      seenRaws.add(rKey);
+      liveData[month] = val;
+      liveMonths.add(month);
     });
     state.data = liveData;
     if (liveMonths.size) {
